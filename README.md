@@ -5,7 +5,7 @@
 [![Total Downloads](https://img.shields.io/packagist/dt/vimatech/laravel-comments.svg)](https://packagist.org/packages/vimatech/laravel-comments)
 [![License](https://img.shields.io/packagist/l/vimatech/laravel-comments.svg)](https://packagist.org/packages/vimatech/laravel-comments)
 
-Comments and internal notes on any Eloquent model. It is a data layer: tables, models, rules and events, with no UI and no routes.
+Comments and internal notes on any Eloquent model. A comment is internal unless you make it public, and the tenant is optional. It is a data layer: tables, models, rules and events, with no UI and no routes.
 
 ## Why Laravel Comments?
 
@@ -106,10 +106,6 @@ composer format
 ```
 
 To run the suite on MySQL, MariaDB or PostgreSQL, see [CONTRIBUTING](https://github.com/vimatech-io/laravel-comments/blob/main/CONTRIBUTING.md).
-
-## Changelog
-
-See [CHANGELOG](https://github.com/vimatech-io/laravel-comments/blob/main/CHANGELOG.md).
 
 ## Changelog
 
