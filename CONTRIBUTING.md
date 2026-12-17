@@ -29,8 +29,10 @@ vendor/bin/pest
 ```
 
 `COMMENTS_TEST_DRIVER` accepts `mysql`, `mariadb` or `pgsql`.
-`COMMENTS_TEST_HOST` defaults to `127.0.0.1`, `COMMENTS_TEST_DATABASE`,
-`COMMENTS_TEST_USERNAME` and `COMMENTS_TEST_PASSWORD` default to `comments`.
+`COMMENTS_TEST_HOST` defaults to `127.0.0.1`. `COMMENTS_TEST_PORT` has no
+default, so the driver's own port is used when you leave it out.
+`COMMENTS_TEST_DATABASE`, `COMMENTS_TEST_USERNAME` and `COMMENTS_TEST_PASSWORD`
+default to `comments`.
 `COMMENTS_TEST_ITERATIONS` sets how many times each race runs (10 by default).
 The tests drop and recreate every table of that database, so use a throwaway
 one. The concurrency test also needs the `pcntl` extension.

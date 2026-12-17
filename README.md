@@ -1,21 +1,21 @@
-# Comments and internal notes for Laravel
+# Laravel Comments
 
 [![CI](https://github.com/vimatech-io/laravel-comments/actions/workflows/ci.yml/badge.svg)](https://github.com/vimatech-io/laravel-comments/actions/workflows/ci.yml)
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/vimatech/laravel-comments.svg)](https://packagist.org/packages/vimatech/laravel-comments)
 [![Total Downloads](https://img.shields.io/packagist/dt/vimatech/laravel-comments.svg)](https://packagist.org/packages/vimatech/laravel-comments)
 [![License](https://img.shields.io/packagist/l/vimatech/laravel-comments.svg)](https://packagist.org/packages/vimatech/laravel-comments)
 
-Add comments and internal notes to any Eloquent model, in one table.
+Comments and internal notes on any Eloquent model. A comment is internal unless you make it public, and the tenant is optional. It is a data layer: tables, models, rules and events, with no UI and no routes.
 
-A note is a comment that only your team sees. A public comment is one your customer can see too.
+A note is a comment only your team sees. A public comment is one your customer may see too.
 
 ## Why Laravel Comments?
 
-Most apps need people to write something about a record: a note on a lead, a question on an order, a reply on a ticket. Some of that text is for the team only, and some is for the customer. It is the same thing either way: a text, written by someone, about a record.
+Most apps need people to write something about a record: a note on a lead, a question on an order, a reply on a ticket. Some of that text is for the team only, and some is for the customer. It is the same kind of data either way, so this package keeps it in one table.
 
-This package stores all of it in one table. Every comment is internal unless you say otherwise, so a forgotten argument never shows a note to a customer. When something changes, you get an event, and you build notifications or mentions on top.
+A forgotten argument never shows a note to a customer, because every comment is internal by default. When something changes you get an event, and you build notifications or mentions on top.
 
-It does not decide who may read or write a comment. Your policies do that. Read [What the package does not protect](#what-the-package-does-not-protect) before you build on it.
+It does not decide who may read or write a comment. Your policies do that. See [What you must check yourself](#what-you-must-check-yourself).
 
 ## Features
 
@@ -47,7 +47,7 @@ php artisan vendor:publish --tag=comments-config
 php artisan vendor:publish --tag=comments-migrations
 ```
 
-If your models use UUID or ULID keys, set `morph_key_type` in `config/comments.php` now (see [Key types](#key-types)). Then run the migration:
+If your models use UUID or ULID keys, set `morph_key_type` in `config/comments.php` now (see [Key types](#key-types)). Then migrate:
 
 ```bash
 php artisan migrate
@@ -66,7 +66,7 @@ class Project extends Model
 }
 ```
 
-Write a note, a public comment, and a reply:
+Write a note, a public comment and a reply:
 
 ```php
 use Vimatech\Comments\Visibility;
@@ -99,11 +99,11 @@ $project->comments()->roots()->latestFirst()->with('replies')->get();
 $project->publicComments()->roots()->latestFirst()->with('publicReplies')->get();
 ```
 
-On the customer path, load `publicReplies`, never `replies`. See [Visibility](#visibility).
+On the customer path, use `publicComments()` and `publicReplies`, never `comments()` or `replies`. See [Visibility](#visibility).
 
 ## Writing comments
 
-`comment()` is the one way to write a comment on a model. Every argument has a name:
+`comment()` takes named arguments:
 
 ```php
 $project->comment(
@@ -122,38 +122,40 @@ The body is stored exactly as you give it. The package never trims, escapes or r
 - holding a NUL byte,
 - longer than `max_body_length` characters (10,000 by default, counted with `mb_strlen`).
 
+`$project->comments()->create([...])` also works. It runs the same rules.
+
 ### Replies
 
 ```php
 $comment->reply(body: 'Done.', author: $user);
 ```
 
-Threads are one level deep. A reply to a reply joins the same root, so every thread is a root and a flat list of replies.
+Threads are one level deep. A reply to a reply joins the same root, so a thread is a root plus a flat list of replies.
 
 A reply takes the commented model, the tenant and the visibility of its root. You cannot give it others: a reply in an internal thread is internal. Replying to a deleted comment, or inside the thread of a deleted root, throws `InvalidReply`.
 
-Every way of writing a reply checks the root and inserts the reply in one transaction: `reply()`, `$root->replies()->create([...])`, or a new `Comment` with a `parent_id` and `save()`. A reply written while the thread changes visibility ends up with the new visibility.
+`reply()`, `$root->replies()->create([...])` and a new `Comment` with a `parent_id` all check the root and insert the reply in one transaction.
 
 ## Visibility
 
-There are two values, in the `Visibility` enum:
+The `Visibility` enum has two values:
 
-- `Visibility::Internal`: a note for your team. The default.
+- `Visibility::Internal`: a note for your team. This is the default.
 - `Visibility::Public`: a comment your customer may see.
 
 Public does not mean open to everyone on the internet. It means the comment may leave your team. Your application still decides who reads it.
 
-On the customer-facing path, always read with `publicComments()`, and load replies with `publicReplies`:
+On the customer path, read with `publicComments()` and load replies with `publicReplies`:
 
 ```php
 $project->publicComments()->roots()->latestFirst()->with('publicReplies')->get();
 ```
 
-`publicComments()`, the `public()` scope and `publicReplies` check each comment's own visibility. `publicComments()` and `public()` also check that the root of a reply is public. So the customer path stays right even if a write that skips the package's rules left a thread half internal and half public.
-
 `comments()` and `replies` return everything, internal notes included. Use them only where the reader may see notes.
 
-If you add an OR condition to a relation, wrap it in a closure, as with any Eloquent relation. A bare `orWhere()` escapes the relation's own conditions, including the visibility one. `when()` passes the query itself to your closure, so an `orWhere()` inside it escapes the same way:
+`publicComments()`, the `public()` scope and `publicReplies` check each comment's own visibility. `publicComments()` and `public()` also check that the root of a reply is public. So the customer path stays right even if a write that skips the package's rules left a thread half internal and half public.
+
+As with any Eloquent relation, wrap an OR condition in a closure. A bare `orWhere()` escapes the relation's own conditions, including the visibility one. This holds inside `when()` too, because `when()` passes the query itself to your closure:
 
 ```php
 // Wrong: returns internal notes that match the second condition.
@@ -165,21 +167,21 @@ $project->publicComments()->when($search, fn ($query) => $query->where(fn ($quer
 
 ### Changing visibility
 
-Visibility belongs to the whole thread. Change it on the root, with its own method:
+Visibility belongs to the whole thread. Change it on the root:
 
 ```php
 $root->changeVisibility(Visibility::Public);
 ```
 
-The root and all its replies change in one statement, deleted replies included. Calling it on a reply throws `InvalidReply`. Setting `visibility` and calling `save()` throws `CommentAttributeIsFixed`.
+The root and all its replies change in one statement, deleted replies included. If the thread already has that visibility, nothing happens and no event is dispatched.
+
+Calling `changeVisibility()` on a reply throws `InvalidReply`. Setting `visibility` and calling `save()` throws `CommentAttributeIsFixed`.
 
 ### Replies written at the same moment
 
-A reply and a visibility change on the same thread wait for each other. The reply always ends up with the visibility of its thread. This is tested on MySQL and PostgreSQL.
+A reply and a visibility change on the same thread wait for each other, so the reply always ends up with the visibility of its thread. The race tests run on MySQL and PostgreSQL.
 
-#### On MariaDB 11.8 and later
-
-`innodb_snapshot_isolation` is on by default. When a reply and a visibility change hit the same thread at the same moment, one of them can fail with a database error instead of waiting. Nothing is written by the call that fails, so retry it. The race tests run on MySQL and PostgreSQL in CI, not on MariaDB.
+On MariaDB 11.8 and later, `innodb_snapshot_isolation` is on by default. A reply and a visibility change made at the same moment on one thread can then fail with a database error instead of waiting. The call that fails writes nothing, so retry it. The race tests do not run on MariaDB.
 
 ## Reading comments
 
@@ -195,12 +197,16 @@ Comment::forCommentable($project);
 Comment::byAuthor($user);
 Comment::roots();                     // no replies
 Comment::latestFirst();               // newest first
+```
 
+A comment has these relations:
+
+```php
 $comment->replies;        // every reply of a root, for your team
 $comment->publicReplies;  // the public replies of a root, for your customer
 $comment->parent;         // the root of a reply
 $comment->commentable;
-$comment->author;     // null for a system comment
+$comment->author;         // null for a system comment
 $comment->tenant;
 ```
 
@@ -220,7 +226,7 @@ foreach ($threads as $thread) {
 
 A tenant is the model a comment belongs to in a multi-tenant app, such as a workspace or a team. It is optional.
 
-You can pass it each time with `tenant:`. Or let the commented model give it, by implementing `ProvidesCommentTenant`:
+Pass it each time with `tenant:`, or let the commented model give it by implementing `ProvidesCommentTenant`:
 
 ```php
 use Vimatech\Comments\Contracts\ProvidesCommentTenant;
@@ -238,23 +244,17 @@ class Project extends Model implements ProvidesCommentTenant
 
 The tenant from `commentTenant()` is used on every write, including `$project->comments()->create([...])`. If you also pass a different tenant, `CommentTenantConflict` is thrown.
 
-That check only exists when the commented model provides a tenant. If it does not implement `ProvidesCommentTenant`, or its `commentTenant()` returns null, the tenant you pass is stored as it is. The package cannot tell whether it is the right one, so check it in your own code.
+That check only exists when the commented model provides a tenant. If it does not implement `ProvidesCommentTenant`, or `commentTenant()` returns null, the tenant you pass is stored as it is. The package cannot tell whether it is the right one, so check it in your own code.
 
-### Requiring a tenant
+To refuse any comment without a tenant, set `require_tenant` to `true`. Such a comment throws `CommentHasNoTenant`.
 
-Set `require_tenant` to `true` to refuse any comment without a tenant. It throws `CommentHasNoTenant`.
-
-## Editing
+## Editing and deleting
 
 ```php
 $comment->edit('Called, they will call back on Monday.');
 ```
 
-Only the body can change. Editing sets `edited_at`, so you can show "edited". Saving the same text changes nothing.
-
-The commented model, the tenant, the author and the parent are fixed once the comment exists. Changing one throws `CommentAttributeIsFixed`.
-
-## Deleting
+Only the body can change. Editing sets `edited_at`, so you can show "edited". Saving the same text changes nothing. The commented model, the tenant, the author and the parent are fixed once the comment exists. Changing one throws `CommentAttributeIsFixed`.
 
 ```php
 $comment->delete();       // soft delete
@@ -277,7 +277,7 @@ Comments are not deleted when the commented model is deleted. Delete them yourse
 | `CommentRestored` | A comment is restored | `$comment` |
 | `CommentForceDeleted` | A comment is removed for good, once per comment of the thread | `$comment` |
 
-All events are in `Vimatech\Comments\Events`. They are dispatched after the database transaction commits. If it rolls back, no event is dispatched. A refused write dispatches nothing.
+All events are in `Vimatech\Comments\Events`. They are dispatched after the database transaction commits. If it rolls back, or the write is refused, no event is dispatched.
 
 ### Queued listeners
 
@@ -292,30 +292,24 @@ Two values are stored in your queue as they are:
 - `CommentForceDeleted` carries the whole comment, body included, because its row no longer exists. A queued listener on it writes that body to your queue, and to `failed_jobs` if it fails. Listen to it synchronously, or copy only what you need into your own job.
 - `CommentUpdated::$previousBody` is plain text.
 
-## Authorization and output
+## What you must check yourself
 
-The package does not check who may read, write, edit or delete a comment. Check that in your policies before you call it. For example, only authors may edit their own comments, and only team members may read `comments()`.
+**Who may read, write, edit or delete.** The package does not check this. Do it in your policies before you call the package. For example, only authors may edit their own comments, and only team members may read `comments()`.
 
-The body is raw user input. Escape it when you display it (Blade's `{{ }}` does that), or pass it through your own Markdown or HTML sanitizer.
+**Output.** The body is raw user input. Escape it when you display it (Blade's `{{ }}` does that), or pass it through your own Markdown or HTML sanitizer.
 
-## What the package does not protect
-
-### Writes that skip model events
-
-The package's rules run on Eloquent model events. A write that skips model events skips every rule: body checks, fixed attributes, thread visibility, tenant checks and events. These calls do that:
+**Writes that skip model events.** The package's rules run on Eloquent model events. A write that skips them skips every rule: body checks, fixed attributes, thread visibility, tenant checks and events. These calls do that:
 
 - `saveQuietly()`, `updateQuietly()`, `incrementQuietly()` and the other `...Quietly()` methods,
 - anything inside `Comment::withoutEvents(...)`,
 - `Comment::insert()` and `Comment::upsert()`,
 - a query builder `update()` or `delete()`, such as `Comment::query()->update([...])` or `$project->comments()->delete()`.
 
-Do not use them to write comments. If one of them leaves a thread half internal and half public, the customer path still hides the mixed part (see [Visibility](#visibility)), but `comments()` and `replies` show it as it is.
+Do not use them to write comments. If one leaves a thread half internal and half public, the customer path still hides the mixed part, but `comments()` and `replies` show it as it is.
 
-On MySQL, a bulk `update()` or `delete()` through `publicComments()` or `public()` fails with error 1093, because the root check reads the same table. Go through `comments()` instead.
+On MySQL, a bulk `update()` or `delete()` through `publicComments()` or `public()` fails with a database error, because the root check reads the same table. Go through `comments()` instead.
 
-### Reading a comment by its id
-
-`Comment::find($id)` returns any comment, from any tenant, internal or public. Route model binding on `Comment`, as in `/comments/{comment}`, does the same. Read a comment through the model it belongs to instead:
+**Reading a comment by its id.** `Comment::find($id)` returns any comment, from any tenant, internal or public. Route model binding on `Comment`, as in `/comments/{comment}`, does the same. Read a comment through the model it belongs to instead:
 
 ```php
 // For your team
@@ -331,17 +325,11 @@ With route model binding, nest the comment under its model and scope the binding
 Route::get('/projects/{project}/comments/{comment}', ShowComment::class)->scopeBindings();
 ```
 
-The scoped binding reads through `comments()`, so it also finds internal notes. On the customer path, read with `publicComments()` as above. Your policy still checks that the user may see the project.
-
-### Other limits
-
-- An `orWhere()` outside a closure, including one inside `when()`, escapes the visibility filter. See [Visibility](#visibility).
-- The tenant you pass is only checked when the commented model provides one. See [Tenants](#tenants).
-- `CommentForceDeleted` puts the whole comment in your queue. See [Queued listeners](#queued-listeners).
+A scoped binding reads through `comments()`, so it also finds internal notes. On the customer path, read with `publicComments()` as above. Your policy still checks that the user may see the project.
 
 ## Errors
 
-Every exception of the package extends `Vimatech\Comments\Exceptions\CommentsException`.
+Every exception of the package extends `Vimatech\Comments\Exceptions\CommentsException`. These rules apply to every write that goes through the `Comment` model's events.
 
 | Exception | Thrown when |
 |---|---|
@@ -353,8 +341,6 @@ Every exception of the package extends `Vimatech\Comments\Exceptions\CommentsExc
 | `MorphKeyTypeMismatch` | A model's key does not match `morph_key_type` |
 | `UnsavedModel` | The commented model, the author or the tenant has no key, on a write or in `forTenant()`, `forCommentable()` or `byAuthor()` |
 | `InvalidCommentsConfiguration` | A value in `config/comments.php` is invalid |
-
-These rules apply to every write that goes through the `Comment` model's events. See [Writes that skip model events](#writes-that-skip-model-events).
 
 ## Configuration
 
@@ -416,6 +402,8 @@ composer test
 composer analyse
 composer format
 ```
+
+To run the suite on MySQL, MariaDB or PostgreSQL, see [CONTRIBUTING](https://github.com/vimatech-io/laravel-comments/blob/main/CONTRIBUTING.md).
 
 ## Changelog
 
