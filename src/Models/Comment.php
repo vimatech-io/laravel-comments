@@ -48,7 +48,7 @@ use Vimatech\Comments\Visibility;
  * @property-read Comment|null $parent
  *
  * @method static Builder<static> internal()
- * @method static Builder<static> shared()
+ * @method static Builder<static> public()
  * @method static Builder<static> forTenant(Model $tenant)
  * @method static Builder<static> forCommentable(Model $commentable)
  * @method static Builder<static> byAuthor(Model $author)
@@ -217,9 +217,9 @@ class Comment extends Model
     }
 
     /** @param Builder<static> $query */
-    public function scopeShared(Builder $query): void
+    public function scopePublic(Builder $query): void
     {
-        $query->where($this->qualifyColumn('visibility'), Visibility::Shared->value);
+        $query->where($this->qualifyColumn('visibility'), Visibility::Public->value);
     }
 
     /** @param Builder<static> $query */

@@ -7,7 +7,7 @@
 
 Add comments and internal notes to any Eloquent model, in one table.
 
-A note is a comment that only your team sees. A shared comment is one your customer can see too.
+A note is a comment that only your team sees. A public comment is one your customer can see too.
 
 ## Why Laravel Comments?
 
@@ -22,7 +22,7 @@ It does not decide who may read or write a comment. Your policies do that.
 | Feature | Supported |
 |---|---|
 | Comments on any Eloquent model | Yes |
-| Internal notes and shared comments | Yes |
+| Internal notes and public comments | Yes |
 | Replies, one level deep | Yes |
 | Optional tenant | Yes |
 | Integer, UUID and ULID keys | Yes |
@@ -66,7 +66,7 @@ class Project extends Model
 }
 ```
 
-Write a note, a shared comment, and a reply:
+Write a note, a public comment, and a reply:
 
 ```php
 use Vimatech\Comments\Visibility;
@@ -78,11 +78,11 @@ $jane = User::where('email', 'jane@example.com')->first();
 // Internal by default: only your team should see it.
 $note = $project->comment(body: 'Budget is tight, call before Friday.', author: $john);
 
-// Shared: your customer may see it.
+// Public: your customer may see it.
 $question = $project->comment(
     body: 'Can you send the logo files?',
     author: $john,
-    visibility: Visibility::Shared,
+    visibility: Visibility::Public,
 );
 
 // A reply joins the thread of the comment it answers.
@@ -95,8 +95,8 @@ Read them back:
 // Everything, for your team
 $project->comments()->roots()->latestFirst()->with('replies')->get();
 
-// Shared comments only, for your customer
-$project->sharedComments()->roots()->latestFirst()->with('replies')->get();
+// Public comments only, for your customer
+$project->publicComments()->roots()->latestFirst()->with('replies')->get();
 ```
 
 ## Writing comments
@@ -133,12 +133,14 @@ A reply takes the commented model, the tenant and the visibility of its root. Yo
 There are two values, in the `Visibility` enum:
 
 - `Visibility::Internal`: a note for your team. The default.
-- `Visibility::Shared`: a comment your customer may see.
+- `Visibility::Public`: a comment your customer may see.
 
-On the customer-facing path, always read with `sharedComments()`. It can only return shared comments:
+Public does not mean open to everyone on the internet. It means the comment may leave your team. Your application still decides who reads it.
+
+On the customer-facing path, always read with `publicComments()`. It can only return public comments:
 
 ```php
-$project->sharedComments()->get();
+$project->publicComments()->get();
 ```
 
 `comments()` returns everything, internal notes included. Use it only where the reader may see notes.
@@ -146,7 +148,7 @@ $project->sharedComments()->get();
 If you add an OR condition to a relation, wrap it in a closure, as with any Eloquent relation. A bare `orWhere()` escapes the relation's own conditions, including the visibility one:
 
 ```php
-$project->sharedComments()->where(fn ($query) => $query->where(...)->orWhere(...));
+$project->publicComments()->where(fn ($query) => $query->where(...)->orWhere(...));
 ```
 
 ### Changing visibility
@@ -154,20 +156,20 @@ $project->sharedComments()->where(fn ($query) => $query->where(...)->orWhere(...
 Visibility belongs to the whole thread. Change it on the root, with its own method:
 
 ```php
-$root->changeVisibility(Visibility::Shared);
+$root->changeVisibility(Visibility::Public);
 ```
 
 The root and all its replies change in one statement, deleted replies included. Calling it on a reply throws `InvalidReply`. Setting `visibility` and calling `save()` throws `CommentAttributeIsFixed`.
 
 ## Reading comments
 
-The package adds no global scope: you choose what to read. These scopes work on `Comment` and on the `comments()` and `sharedComments()` relations:
+The package adds no global scope: you choose what to read. These scopes work on `Comment` and on the `comments()` and `publicComments()` relations:
 
 ```php
 use Vimatech\Comments\Models\Comment;
 
 Comment::internal();                  // internal notes
-Comment::shared();                    // shared comments
+Comment::public();                    // public comments
 Comment::forTenant($workspace);
 Comment::forCommentable($project);
 Comment::byAuthor($user);

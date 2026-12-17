@@ -36,7 +36,7 @@ dataset('writes', [
     'delete' => [CommentDeleted::class, fn (Task $task, Comment $comment, Comment $trashed) => $comment->delete()],
     'restore' => [CommentRestored::class, fn (Task $task, Comment $comment, Comment $trashed) => $trashed->restore()],
     'force delete' => [CommentForceDeleted::class, fn (Task $task, Comment $comment, Comment $trashed) => $comment->forceDelete()],
-    'change visibility' => [CommentVisibilityChanged::class, fn (Task $task, Comment $comment, Comment $trashed) => $comment->changeVisibility(Visibility::Shared)],
+    'change visibility' => [CommentVisibilityChanged::class, fn (Task $task, Comment $comment, Comment $trashed) => $comment->changeVisibility(Visibility::Public)],
 ]);
 
 it('dispatches exactly one event for each write', function (string $event, Closure $write): void {

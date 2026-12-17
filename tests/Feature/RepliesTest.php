@@ -14,7 +14,7 @@ beforeEach(function (): void {
     $this->workspace = Workspace::create(['name' => 'Acme']);
     $this->project = Project::create(['name' => 'Website', 'workspace_id' => $this->workspace->id]);
     $this->author = User::create(['name' => 'John']);
-    $this->root = $this->project->comment(body: 'Root', visibility: Visibility::Shared);
+    $this->root = $this->project->comment(body: 'Root', visibility: Visibility::Public);
 });
 
 it('attaches a reply to its root with its own author', function (): void {
@@ -30,7 +30,7 @@ it('gives a reply the commented model, the tenant and the visibility of its root
 
     expect($reply?->commentable->is($this->project))->toBeTrue()
         ->and($reply?->tenant?->is($this->workspace))->toBeTrue()
-        ->and($reply?->visibility)->toBe(Visibility::Shared);
+        ->and($reply?->visibility)->toBe(Visibility::Public);
 });
 
 it('keeps a reply internal when its root is internal', function (): void {
@@ -52,7 +52,7 @@ it('treats a comment written through the replies relation as a reply', function 
     $reply = $this->root->replies()->create(['body' => 'Reply']);
 
     expect($reply->fresh()?->tenant?->is($this->workspace))->toBeTrue()
-        ->and($reply->visibility)->toBe(Visibility::Shared);
+        ->and($reply->visibility)->toBe(Visibility::Public);
 });
 
 it('refuses a reply to a deleted root', function (): void {
@@ -92,7 +92,7 @@ it('refuses a reply written by hand with a visibility other than its root', func
 
     $reply = new Comment(['body' => 'Hello']);
     $reply->parent_id = $root->id;
-    $reply->visibility = Visibility::Shared;
+    $reply->visibility = Visibility::Public;
 
     expect(fn () => $reply->save())->toThrow(InvalidReply::class, 'visibility');
     expect($root->replies()->count())->toBe(0);

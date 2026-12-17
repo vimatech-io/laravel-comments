@@ -22,10 +22,10 @@ trait HasComments
     }
 
     /** @return MorphMany<Comment, $this> */
-    public function sharedComments(): MorphMany
+    public function publicComments(): MorphMany
     {
         $comments = $this->comments();
-        $comments->where($comments->getRelated()->qualifyColumn('visibility'), Visibility::Shared->value);
+        $comments->where($comments->getRelated()->qualifyColumn('visibility'), Visibility::Public->value);
 
         return $comments;
     }

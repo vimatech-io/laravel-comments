@@ -1,6 +1,6 @@
 {
     "name": "vimatech/laravel-comments",
-    "description": "Comments and internal notes on any Eloquent model: one-level threads, internal or shared visibility, optional tenant, events after commit.",
+    "description": "Comments and internal notes on any Eloquent model: one-level threads, internal or public visibility, optional tenant, events after commit.",
     "keywords": ["laravel", "comments", "notes", "polymorphic", "multi-tenant", "threads"],
     "homepage": "https://vimatech.io/open-source/",
     "support": {

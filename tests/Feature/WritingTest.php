@@ -49,10 +49,10 @@ it('makes a comment written through the model internal when no visibility is set
     expect($comment->fresh()?->visibility)->toBe(Visibility::Internal);
 });
 
-it('stores a shared comment when asked', function (): void {
-    $comment = $this->task->comment(body: 'See you Monday.', visibility: Visibility::Shared);
+it('stores a public comment when asked', function (): void {
+    $comment = $this->task->comment(body: 'See you Monday.', visibility: Visibility::Public);
 
-    expect($comment->fresh()?->visibility)->toBe(Visibility::Shared);
+    expect($comment->fresh()?->visibility)->toBe(Visibility::Public);
 });
 
 it('stores a comment without an author', function (): void {

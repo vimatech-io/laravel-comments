@@ -7,5 +7,5 @@ namespace Vimatech\Comments;
 enum Visibility: string
 {
     case Internal = 'internal';
-    case Shared = 'shared';
+    case Public = 'public';
 }
