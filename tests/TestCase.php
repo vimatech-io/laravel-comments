@@ -19,16 +19,42 @@ abstract class TestCase extends BaseTestCase
     protected function defineEnvironment($app): void
     {
         $app['config']->set('database.default', 'testing');
-        $app['config']->set('database.connections.testing', [
-            'driver' => 'sqlite',
-            'database' => ':memory:',
+        $app['config']->set('database.connections.testing', $this->connectionUnderTest());
+    }
+
+    /**
+     * SQLite in memory by default. Set COMMENTS_TEST_DRIVER (mysql, mariadb or pgsql)
+     * and the matching COMMENTS_TEST_* variables to run the suite on a real engine.
+     *
+     * @return array<string, mixed>
+     */
+    private function connectionUnderTest(): array
+    {
+        $driver = env('COMMENTS_TEST_DRIVER');
+
+        if (! is_string($driver) || $driver === '') {
+            return ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true];
+        }
+
+        return [
+            'driver' => $driver,
+            'host' => env('COMMENTS_TEST_HOST', '127.0.0.1'),
+            'port' => env('COMMENTS_TEST_PORT'),
+            'database' => env('COMMENTS_TEST_DATABASE', 'comments'),
+            'username' => env('COMMENTS_TEST_USERNAME', 'comments'),
+            'password' => env('COMMENTS_TEST_PASSWORD', 'comments'),
+            'charset' => $driver === 'pgsql' ? 'utf8' : 'utf8mb4',
             'prefix' => '',
-            'foreign_key_constraints' => true,
-        ]);
+        ];
     }
 
     protected function defineDatabaseMigrations(): void
     {
+        // A real engine keeps its tables between tests, unlike SQLite in memory.
+        if (env('COMMENTS_TEST_DRIVER')) {
+            Schema::dropAllTables();
+        }
+
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
 
         foreach (['users', 'workspaces'] as $name) {
