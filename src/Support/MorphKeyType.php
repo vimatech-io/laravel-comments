@@ -30,7 +30,7 @@ enum MorphKeyType: string
         }
 
         return match ($this) {
-            self::Int => is_int($key) ? $key > 0 : preg_match('/^[1-9][0-9]*$/', $key) === 1,
+            self::Int => is_int($key) ? $key > 0 : preg_match('/^[1-9][0-9]*$/D', $key) === 1 && (string) (int) $key === $key,
             self::Uuid => Str::isUuid($key),
             self::Ulid => Str::isUlid($key),
         };

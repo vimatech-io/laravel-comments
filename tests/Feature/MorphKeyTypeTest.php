@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Schema;
 use Vimatech\Comments\Exceptions\InvalidCommentsConfiguration;
 use Vimatech\Comments\Exceptions\MorphKeyTypeMismatch;
 use Vimatech\Comments\Models\Comment;
+use Vimatech\Comments\Support\MorphKeyType;
 use Vimatech\Comments\Tests\Fixtures\Task;
 use Vimatech\Comments\Tests\Fixtures\UlidProject;
 use Vimatech\Comments\Tests\Fixtures\UlidUser;
@@ -76,4 +77,20 @@ it('refuses an unknown key type in the migration', function (): void {
     config(['comments.morph_key_type' => 'string']);
 
     expect(fn () => commentsMigration()->up())->toThrow(InvalidCommentsConfiguration::class, 'comments.morph_key_type');
+});
+
+it('refuses an integer key that is not exactly a positive bigint', function (mixed $key): void {
+    expect(MorphKeyType::Int->accepts($key))->toBeFalse();
+})->with([
+    'trailing new line' => "5\n",
+    'leading zero' => '05',
+    'sign' => '+5',
+    'one above the largest bigint' => '9223372036854775808',
+    'far above the largest bigint' => '18446744073709551616',
+    'zero' => 0,
+]);
+
+it('accepts the largest bigint key', function (): void {
+    expect(MorphKeyType::Int->accepts('9223372036854775807'))->toBeTrue()
+        ->and(MorphKeyType::Int->accepts(PHP_INT_MAX))->toBeTrue();
 });

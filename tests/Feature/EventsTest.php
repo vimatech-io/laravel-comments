@@ -94,3 +94,35 @@ it('dispatches nothing for a refused write', function (): void {
 
     expect($this->dispatched)->toBe([]);
 });
+
+dataset('events of a comment that still exists', [
+    'created' => [fn (Comment $comment) => new CommentCreated($comment)],
+    'updated' => [fn (Comment $comment) => new CommentUpdated($comment, 'First version.')],
+    'visibility changed' => [fn (Comment $comment) => new CommentVisibilityChanged($comment, Visibility::Internal)],
+    'deleted' => [fn (Comment $comment) => new CommentDeleted($comment)],
+    'restored' => [fn (Comment $comment) => new CommentRestored($comment)],
+]);
+
+it('puts the comment key in a queue payload, not the comment', function (Closure $event): void {
+    $comment = $this->task->comment(body: 'Internal note, never in a queue.');
+
+    $payload = serialize($event($comment));
+
+    expect($payload)->not->toContain('Internal note, never in a queue.')
+        ->and(collect(get_object_vars(unserialize($payload)))->first(fn (mixed $value) => $value instanceof Comment)?->is($comment))->toBeTrue();
+})->with('events of a comment that still exists');
+
+it('reads the comment again when a queued listener runs, deleted or not', function (): void {
+    $payload = serialize(new CommentDeleted($this->trashed));
+
+    expect(unserialize($payload)->comment->is($this->trashed))->toBeTrue();
+});
+
+it('keeps the whole comment in CommentForceDeleted, because the row no longer exists', function (): void {
+    $this->comment->forceDelete();
+
+    $event = unserialize(serialize(new CommentForceDeleted($this->comment)));
+
+    expect($event->comment->body)->toBe('First version.')
+        ->and(Comment::withTrashed()->find($this->comment->id))->toBeNull();
+});

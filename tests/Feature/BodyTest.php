@@ -21,7 +21,29 @@ it('refuses an empty or blank body', function (string $body): void {
     'no-break space' => "\u{00A0}",
     'zero-width space' => "\u{200B}",
     'ideographic space' => "\u{3000}",
+    'Hangul filler' => "\u{3164}",
+    'Hangul choseong filler' => "\u{115F}",
+    'halfwidth Hangul filler' => "\u{FFA0}",
+    'Braille blank' => "\u{2800}\u{2800}",
+    'combining grapheme joiner' => "\u{034F}",
+    'variation selector' => "\u{FE0F}",
+    'Mongolian variation selector' => "\u{180B}",
+    'tag characters' => "\u{E0020}\u{E007F}",
 ]);
+
+it('accepts text next to characters that render blank', function (string $body): void {
+    $this->task->comment(body: $body);
+
+    expect(Comment::query()->sole()->body)->toBe($body);
+})->with([
+    'emoji with a variation selector' => "\u{2764}\u{FE0F}",
+    'Hangul filler before a word' => "\u{3164}Hello",
+]);
+
+it('refuses a body with a NUL byte', function (): void {
+    expect(fn () => $this->task->comment(body: "Hello\0world"))->toThrow(InvalidCommentBody::class, 'NUL');
+    expect(Comment::query()->count())->toBe(0);
+});
 
 it('refuses a body that is not valid UTF-8', function (): void {
     expect(fn () => $this->task->comment(body: "caf\xE9"))->toThrow(InvalidCommentBody::class, 'UTF-8');

@@ -25,7 +25,7 @@ trait HasComments
     public function publicComments(): MorphMany
     {
         $comments = $this->comments();
-        $comments->where($comments->getRelated()->qualifyColumn('visibility'), Visibility::Public->value);
+        $comments->getQuery()->public();
 
         return $comments;
     }

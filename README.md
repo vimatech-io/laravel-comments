@@ -15,7 +15,7 @@ Most apps need people to write something about a record: a note on a lead, a que
 
 This package stores all of it in one table. Every comment is internal unless you say otherwise, so a forgotten argument never shows a note to a customer. When something changes, you get an event, and you build notifications or mentions on top.
 
-It does not decide who may read or write a comment. Your policies do that.
+It does not decide who may read or write a comment. Your policies do that. Read [What the package does not protect](#what-the-package-does-not-protect) before you build on it.
 
 ## Features
 
@@ -96,8 +96,10 @@ Read them back:
 $project->comments()->roots()->latestFirst()->with('replies')->get();
 
 // Public comments only, for your customer
-$project->publicComments()->roots()->latestFirst()->with('replies')->get();
+$project->publicComments()->roots()->latestFirst()->with('publicReplies')->get();
 ```
+
+On the customer path, load `publicReplies`, never `replies`. See [Visibility](#visibility).
 
 ## Writing comments
 
@@ -114,8 +116,10 @@ $project->comment(
 
 The body is stored exactly as you give it. The package never trims, escapes or rewrites it. It refuses a body that is:
 
-- empty, or only whitespace (including invisible characters such as a zero-width space),
+- empty, or only whitespace,
+- made only of characters that render as nothing, such as a zero-width space, a Hangul filler or a blank Braille pattern,
 - not valid UTF-8,
+- holding a NUL byte,
 - longer than `max_body_length` characters (10,000 by default, counted with `mb_strlen`).
 
 ### Replies
@@ -128,6 +132,8 @@ Threads are one level deep. A reply to a reply joins the same root, so every thr
 
 A reply takes the commented model, the tenant and the visibility of its root. You cannot give it others: a reply in an internal thread is internal. Replying to a deleted comment, or inside the thread of a deleted root, throws `InvalidReply`.
 
+Every way of writing a reply checks the root and inserts the reply in one transaction: `reply()`, `$root->replies()->create([...])`, or a new `Comment` with a `parent_id` and `save()`. A reply written while the thread changes visibility ends up with the new visibility.
+
 ## Visibility
 
 There are two values, in the `Visibility` enum:
@@ -137,18 +143,24 @@ There are two values, in the `Visibility` enum:
 
 Public does not mean open to everyone on the internet. It means the comment may leave your team. Your application still decides who reads it.
 
-On the customer-facing path, always read with `publicComments()`. It can only return public comments:
+On the customer-facing path, always read with `publicComments()`, and load replies with `publicReplies`:
 
 ```php
-$project->publicComments()->get();
+$project->publicComments()->roots()->latestFirst()->with('publicReplies')->get();
 ```
 
-`comments()` returns everything, internal notes included. Use it only where the reader may see notes.
+`publicComments()`, the `public()` scope and `publicReplies` check each comment's own visibility. `publicComments()` and `public()` also check that the root of a reply is public. So the customer path stays right even if a write that skips the package's rules left a thread half internal and half public.
 
-If you add an OR condition to a relation, wrap it in a closure, as with any Eloquent relation. A bare `orWhere()` escapes the relation's own conditions, including the visibility one:
+`comments()` and `replies` return everything, internal notes included. Use them only where the reader may see notes.
+
+If you add an OR condition to a relation, wrap it in a closure, as with any Eloquent relation. A bare `orWhere()` escapes the relation's own conditions, including the visibility one. `when()` passes the query itself to your closure, so an `orWhere()` inside it escapes the same way:
 
 ```php
-$project->publicComments()->where(fn ($query) => $query->where(...)->orWhere(...));
+// Wrong: returns internal notes that match the second condition.
+$project->publicComments()->when($search, fn ($query) => $query->where(...)->orWhere(...));
+
+// Right: the OR stays inside its own group.
+$project->publicComments()->when($search, fn ($query) => $query->where(fn ($query) => $query->where(...)->orWhere(...)));
 ```
 
 ### Changing visibility
@@ -169,15 +181,16 @@ The package adds no global scope: you choose what to read. These scopes work on 
 use Vimatech\Comments\Models\Comment;
 
 Comment::internal();                  // internal notes
-Comment::public();                    // public comments
+Comment::public();                    // public comments in a public thread
 Comment::forTenant($workspace);
 Comment::forCommentable($project);
 Comment::byAuthor($user);
 Comment::roots();                     // no replies
 Comment::latestFirst();               // newest first
 
-$comment->replies;    // the replies of a root
-$comment->parent;     // the root of a reply
+$comment->replies;        // every reply of a root, for your team
+$comment->publicReplies;  // the public replies of a root, for your customer
+$comment->parent;         // the root of a reply
 $comment->commentable;
 $comment->author;     // null for a system comment
 $comment->tenant;
@@ -216,6 +229,8 @@ class Project extends Model implements ProvidesCommentTenant
 ```
 
 The tenant from `commentTenant()` is used on every write, including `$project->comments()->create([...])`. If you also pass a different tenant, `CommentTenantConflict` is thrown.
+
+That check only exists when the commented model provides a tenant. If it does not implement `ProvidesCommentTenant`, or its `commentTenant()` returns null, the tenant you pass is stored as it is. The package cannot tell whether it is the right one, so check it in your own code.
 
 ### Requiring a tenant
 
@@ -256,11 +271,65 @@ Comments are not deleted when the commented model is deleted. Delete them yourse
 
 All events are in `Vimatech\Comments\Events`. They are dispatched after the database transaction commits. If it rolls back, no event is dispatched. A refused write dispatches nothing.
 
+### Queued listeners
+
+A queued listener receives the comment by its key, not as a copy, so the body does not travel through your queue. The comment is read again from the database when the listener runs:
+
+- the listener sees the comment as it is then, not as it was when the event fired,
+- a soft deleted comment is still found,
+- if the comment was force deleted in between, the listener fails with `ModelNotFoundException`.
+
+Two values are stored in your queue as they are:
+
+- `CommentForceDeleted` carries the whole comment, body included, because its row no longer exists. A queued listener on it writes that body to your queue, and to `failed_jobs` if it fails. Listen to it synchronously, or copy only what you need into your own job.
+- `CommentUpdated::$previousBody` is plain text.
+
 ## Authorization and output
 
 The package does not check who may read, write, edit or delete a comment. Check that in your policies before you call it. For example, only authors may edit their own comments, and only team members may read `comments()`.
 
 The body is raw user input. Escape it when you display it (Blade's `{{ }}` does that), or pass it through your own Markdown or HTML sanitizer.
+
+## What the package does not protect
+
+### Writes that skip model events
+
+The package's rules run on Eloquent model events. A write that skips model events skips every rule: body checks, fixed attributes, thread visibility, tenant checks and events. These calls do that:
+
+- `saveQuietly()`, `updateQuietly()`, `incrementQuietly()` and the other `...Quietly()` methods,
+- anything inside `Comment::withoutEvents(...)`,
+- `Comment::insert()` and `Comment::upsert()`,
+- a query builder `update()` or `delete()`, such as `Comment::query()->update([...])` or `$project->comments()->delete()`.
+
+Do not use them to write comments. If one of them leaves a thread half internal and half public, the customer path still hides the mixed part (see [Visibility](#visibility)), but `comments()` and `replies` show it as it is.
+
+On MySQL, a bulk `update()` or `delete()` through `publicComments()` or `public()` fails with error 1093, because the root check reads the same table. Go through `comments()` instead.
+
+### Reading a comment by its id
+
+`Comment::find($id)` returns any comment, from any tenant, internal or public. Route model binding on `Comment`, as in `/comments/{comment}`, does the same. Read a comment through the model it belongs to instead:
+
+```php
+// For your team
+$comment = $project->comments()->findOrFail($id);
+
+// For your customer
+$comment = $project->publicComments()->findOrFail($id);
+```
+
+With route model binding, nest the comment under its model and scope the binding:
+
+```php
+Route::get('/projects/{project}/comments/{comment}', ShowComment::class)->scopeBindings();
+```
+
+The scoped binding reads through `comments()`, so it also finds internal notes. On the customer path, read with `publicComments()` as above. Your policy still checks that the user may see the project.
+
+### Other limits
+
+- An `orWhere()` outside a closure, including one inside `when()`, escapes the visibility filter. See [Visibility](#visibility).
+- The tenant you pass is only checked when the commented model provides one. See [Tenants](#tenants).
+- `CommentForceDeleted` puts the whole comment in your queue. See [Queued listeners](#queued-listeners).
 
 ## Errors
 
@@ -268,15 +337,16 @@ Every exception of the package extends `Vimatech\Comments\Exceptions\CommentsExc
 
 | Exception | Thrown when |
 |---|---|
-| `InvalidCommentBody` | The body is empty, blank, not UTF-8 or too long |
+| `InvalidCommentBody` | The body is empty, blank, not UTF-8, holds a NUL byte, or is too long |
 | `InvalidReply` | The parent does not exist or is deleted, a reply differs from its root, or `changeVisibility()` is called on a reply |
 | `CommentAttributeIsFixed` | The commented model, tenant, author, parent or visibility is changed through `save()` |
 | `CommentHasNoTenant` | `require_tenant` is on and the comment has no tenant |
 | `CommentTenantConflict` | The tenant given differs from the one `commentTenant()` returns |
 | `MorphKeyTypeMismatch` | A model's key does not match `morph_key_type` |
+| `UnsavedModel` | The commented model, the author or the tenant has no key, on a write or in `forTenant()`, `forCommentable()` or `byAuthor()` |
 | `InvalidCommentsConfiguration` | A value in `config/comments.php` is invalid |
 
-These rules apply to every write that goes through the `Comment` model. A query builder update, such as `Comment::query()->update([...])`, skips them, as it skips all Eloquent model events.
+These rules apply to every write that goes through the `Comment` model's events. See [Writes that skip model events](#writes-that-skip-model-events).
 
 ## Configuration
 

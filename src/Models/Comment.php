@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Vimatech\Comments\Contracts\ProvidesCommentTenant;
 use Vimatech\Comments\Events\CommentCreated;
@@ -23,6 +24,7 @@ use Vimatech\Comments\Exceptions\CommentHasNoTenant;
 use Vimatech\Comments\Exceptions\CommentTenantConflict;
 use Vimatech\Comments\Exceptions\InvalidReply;
 use Vimatech\Comments\Exceptions\MorphKeyTypeMismatch;
+use Vimatech\Comments\Exceptions\UnsavedModel;
 use Vimatech\Comments\Support\CommentBody;
 use Vimatech\Comments\Support\CommentsConfig;
 use Vimatech\Comments\Visibility;
@@ -85,9 +87,10 @@ class Comment extends Model
         ];
     }
 
+    // Honours setTable(): Laravel aliases the table in whereHas() and withCount() on a self-relation.
     public function getTable(): string
     {
-        return CommentsConfig::table();
+        return $this->table ?? CommentsConfig::table();
     }
 
     // Registered in boot(), not booted(), so a subclass overriding booted() keeps every guard.
@@ -119,18 +122,26 @@ class Comment extends Model
             throw InvalidReply::parentNotFound('unsaved');
         }
 
-        return $this->getConnection()->transaction(function () use ($body, $author): static {
-            $reply = $this->newInstance(['body' => $body]);
-            $reply->parent_id = $this->getKey();
+        $reply = $this->newInstance(['body' => $body]);
+        $reply->parent_id = $this->getKey();
 
-            if ($author !== null) {
-                $reply->author()->associate($author);
-            }
+        if ($author !== null) {
+            $reply->author()->associate($author);
+        }
 
-            $reply->save();
+        $reply->save();
 
-            return $reply;
-        });
+        return $reply;
+    }
+
+    // The thread lock taken while a reply is prepared must last until its insert.
+    public function save(array $options = []): bool
+    {
+        if ($this->exists || ! $this->isReply()) {
+            return parent::save($options);
+        }
+
+        return $this->getConnection()->transaction(fn (): bool => parent::save($options));
     }
 
     public function edit(string $body): void
@@ -210,37 +221,52 @@ class Comment extends Model
         return $this->hasMany(static::class, 'parent_id');
     }
 
+    /** @return HasMany<static, $this> */
+    public function publicReplies(): HasMany
+    {
+        // Unqualified on purpose: whereHas() and withCount() alias this table after the constraint is built.
+        return $this->replies()->where('visibility', Visibility::Public->value);
+    }
+
     /** @param Builder<static> $query */
     public function scopeInternal(Builder $query): void
     {
         $query->where($this->qualifyColumn('visibility'), Visibility::Internal->value);
     }
 
+    // A write that skips model events can leave a thread mixed: the root is checked too.
     /** @param Builder<static> $query */
     public function scopePublic(Builder $query): void
     {
-        $query->where($this->qualifyColumn('visibility'), Visibility::Public->value);
+        $parentId = $this->qualifyColumn('parent_id');
+
+        $query->where($this->qualifyColumn('visibility'), Visibility::Public->value)
+            ->where(fn (Builder $thread) => $thread->whereNull($parentId)->orWhereExists(
+                fn (QueryBuilder $root) => $root->from(CommentsConfig::table(), 'thread_root')
+                    ->whereColumn('thread_root.'.$this->getKeyName(), $parentId)
+                    ->where('thread_root.visibility', Visibility::Public->value),
+            ));
     }
 
     /** @param Builder<static> $query */
     public function scopeForTenant(Builder $query, Model $tenant): void
     {
         $query->where($this->qualifyColumn('tenant_type'), $tenant->getMorphClass())
-            ->where($this->qualifyColumn('tenant_id'), $tenant->getKey());
+            ->where($this->qualifyColumn('tenant_id'), self::savedKeyOf($tenant, 'tenant'));
     }
 
     /** @param Builder<static> $query */
     public function scopeForCommentable(Builder $query, Model $commentable): void
     {
         $query->where($this->qualifyColumn('commentable_type'), $commentable->getMorphClass())
-            ->where($this->qualifyColumn('commentable_id'), $commentable->getKey());
+            ->where($this->qualifyColumn('commentable_id'), self::savedKeyOf($commentable, 'commentable'));
     }
 
     /** @param Builder<static> $query */
     public function scopeByAuthor(Builder $query, Model $author): void
     {
         $query->where($this->qualifyColumn('author_type'), $author->getMorphClass())
-            ->where($this->qualifyColumn('author_id'), $author->getKey());
+            ->where($this->qualifyColumn('author_id'), self::savedKeyOf($author, 'author'));
     }
 
     /** @param Builder<static> $query */
@@ -258,6 +284,7 @@ class Comment extends Model
     private function prepareForCreate(): void
     {
         CommentBody::ensureValid($this->getAttribute('body'));
+        $this->ensureMorphsHaveKeys();
 
         if ($this->isReply()) {
             $this->attachToRoot();
@@ -278,8 +305,12 @@ class Comment extends Model
 
     private function attachToRoot(): void
     {
-        $parent = $this->findWithTrashedForReply((int) $this->parent_id);
-        $root = $parent->isReply() ? $this->findWithTrashedForReply((int) $parent->parent_id) : $parent;
+        $parentId = (int) $this->parent_id;
+        $rootId = $this->rootIdOf($parentId);
+
+        // Root first, then the parent: changeVisibility() locks in the same order.
+        $root = $this->lockForReply($rootId);
+        $parent = $rootId === $parentId ? $root : $this->lockForReply($parentId);
 
         if ($parent->trashed() || $root->trashed()) {
             throw InvalidReply::toDeletedComment();
@@ -330,7 +361,18 @@ class Comment extends Model
         }
     }
 
-    private function findWithTrashedForReply(int $id): static
+    private function rootIdOf(int $parentId): int
+    {
+        $parent = $this->newQueryWithoutScopes()->whereKey($parentId)->first();
+
+        if ($parent === null) {
+            throw InvalidReply::parentNotFound($parentId);
+        }
+
+        return $parent->parent_id ?? $parentId;
+    }
+
+    private function lockForReply(int $id): static
     {
         $comment = $this->newQueryWithoutScopes()->whereKey($id)->sharedLock()->first();
 
@@ -339,6 +381,20 @@ class Comment extends Model
         }
 
         return $comment;
+    }
+
+    private function ensureMorphsHaveKeys(): void
+    {
+        foreach (self::MORPHS as $morph) {
+            if ($this->getAttribute("{$morph}_type") !== null && $this->getAttribute("{$morph}_id") === null) {
+                throw UnsavedModel::for($morph);
+            }
+        }
+    }
+
+    private static function savedKeyOf(Model $model, string $morph): mixed
+    {
+        return $model->getKey() ?? throw UnsavedModel::for($morph);
     }
 
     private function ensureMorphKeysMatchConfiguredType(): void
