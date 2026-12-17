@@ -173,6 +173,14 @@ $root->changeVisibility(Visibility::Public);
 
 The root and all its replies change in one statement, deleted replies included. Calling it on a reply throws `InvalidReply`. Setting `visibility` and calling `save()` throws `CommentAttributeIsFixed`.
 
+### Replies written at the same moment
+
+A reply and a visibility change on the same thread wait for each other. The reply always ends up with the visibility of its thread. This is tested on MySQL and PostgreSQL.
+
+#### On MariaDB 11.8 and later
+
+`innodb_snapshot_isolation` is on by default. When a reply and a visibility change hit the same thread at the same moment, one of them can fail with a database error instead of waiting. Nothing is written by the call that fails, so retry it. The race tests run on MySQL and PostgreSQL in CI, not on MariaDB.
+
 ## Reading comments
 
 The package adds no global scope: you choose what to read. These scopes work on `Comment` and on the `comments()` and `publicComments()` relations:
