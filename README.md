@@ -1,4 +1,11 @@
-# Laravel Comments
+<a href="https://vimatech.io/open-source">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://vimatech.io/packages/header/laravel-comments/dark.webp">
+    <img alt="Laravel Comments" src="https://vimatech.io/packages/header/laravel-comments/light.webp">
+  </picture>
+</a>
+
+# Comments and internal notes for Laravel
 
 [![CI](https://github.com/vimatech-io/laravel-comments/actions/workflows/ci.yml/badge.svg)](https://github.com/vimatech-io/laravel-comments/actions/workflows/ci.yml)
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/vimatech/laravel-comments.svg)](https://packagist.org/packages/vimatech/laravel-comments)
